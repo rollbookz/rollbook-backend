@@ -1,0 +1,95 @@
+/**
+ * REST API. Amounts are returned as decimal strings in each token's smallest
+ * unit (JSON numbers cannot hold i128); token decimals come with every asset.
+ */
+import { timingSafeEqual } from "node:crypto";
+import cors from "@fastify/cors";
+import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from "fastify";
+import { ZodError } from "zod";
+import { ContractError } from "../chain/client.js";
+import { DocumentError } from "../agreements/documents.js";
+import type { Keeper } from "../keeper/keeper.js";
+import type { Indexer } from "../indexer/indexer.js";
+import type { Services } from "../services.js";
+import { agreementRoutes } from "./routes/agreements.js";
+import { coreRoutes } from "./routes/core.js";
+import { noticeRoutes } from "./routes/notices.js";
+import { repoRoutes } from "./routes/repos.js";
+import { webhookRoutes } from "./routes/webhooks.js";
+
+export interface ApiDeps {
+  services: Services;
+  keeper?: Keeper;
+  indexer?: Indexer;
+}
+
+/** JSON with bigint as decimal strings. */
+export function toJson(value: unknown): string {
+  return JSON.stringify(value, (_k, v) => (typeof v === "bigint" ? v.toString() : v));
+}
+
+export class HttpError extends Error {
+  constructor(
+    readonly statusCode: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+export async function buildApi(deps: ApiDeps, app: FastifyInstance = Fastify()): Promise<FastifyInstance> {
+  const { config } = deps.services;
+  app.setReplySerializer((payload) => toJson(payload));
+  await app.register(cors, { origin: config.ROLLBOOK_CORS_ORIGINS, methods: ["GET", "POST", "DELETE"] });
+
+  // Documents and confirmations are uploaded as raw bytes, because their
+  // SHA-256 must be computed over exactly what was signed.
+  app.addContentTypeParser(
+    ["application/octet-stream", "application/pdf"],
+    { parseAs: "buffer", bodyLimit: config.ROLLBOOK_MAX_DOCUMENT_BYTES },
+    (_req, body, done) => done(null, body),
+  );
+
+  app.setErrorHandler((err: unknown, req, reply) => {
+    if (err instanceof ZodError) {
+      return reply.status(400).send({ error: "invalid_request", issues: err.issues.map((i) => ({ path: i.path.join("."), message: i.message })) });
+    }
+    if (err instanceof HttpError || err instanceof DocumentError) {
+      return reply.status(err.statusCode).send({ error: err.message });
+    }
+    if (err instanceof ContractError) {
+      return reply.status(409).send({ error: "contract_error", method: err.method, code: err.code, name: err.errorName });
+    }
+    const e = err as { statusCode?: number; message?: string };
+    if (e.statusCode && e.statusCode < 500) {
+      return reply.status(e.statusCode).send({ error: e.message });
+    }
+    req.log.error({ err }, "request failed");
+    return reply.status(500).send({ error: "internal_error" });
+  });
+
+  await app.register(coreRoutes(deps), { prefix: "/v1" });
+  await app.register(agreementRoutes(deps), { prefix: "/v1" });
+  await app.register(repoRoutes(deps), { prefix: "/v1" });
+  await app.register(noticeRoutes(deps), { prefix: "/v1" });
+  await app.register(webhookRoutes(deps), { prefix: "/v1" });
+  app.get("/health", async () => {
+    await deps.services.db.query("select 1");
+    return { ok: true };
+  });
+  return app;
+}
+
+/** preHandler for admin endpoints: `Authorization: Bearer <ROLLBOOK_ADMIN_TOKEN>`. */
+export function requireAdmin(token: string | undefined) {
+  return async (req: FastifyRequest, reply: FastifyReply) => {
+    if (!token) {
+      return reply.status(503).send({ error: "admin endpoints are disabled: set ROLLBOOK_ADMIN_TOKEN" });
+    }
+    const given = Buffer.from((req.headers.authorization ?? "").replace(/^Bearer\s+/i, ""));
+    const expected = Buffer.from(token);
+    if (given.length !== expected.length || !timingSafeEqual(given, expected)) {
+      return reply.status(401).send({ error: "unauthorized" });
+    }
+  };
+}
