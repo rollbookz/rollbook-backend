@@ -53,6 +53,24 @@ export const webhookRoutes =
       return reply.status(204).send();
     });
 
+    /** Queues a `webhook.test` event for one subscription, to check a receiver end to end. */
+    app.post("/webhooks/:id/test", { preHandler: admin }, async (req, reply) => {
+      const { id } = z.object({ id: z.uuid() }).parse(req.params);
+      const sub = await s.db.query("select id from webhook_subscriptions where id = $1 and active", [id]);
+      if (!sub.rowCount) throw new HttpError(404, "unknown or inactive webhook");
+      const event = await s.db.query<{ id: string }>(
+        "insert into outbox (type, accounts, payload) values ('webhook.test', '{}', $1) returning id",
+        [JSON.stringify({ message: "Rollbook webhook test", sent_at: new Date().toISOString() })],
+      );
+      // Deliver to this subscription only, whatever its filters.
+      await s.db.query(
+        "insert into webhook_deliveries (subscription_id, outbox_id) values ($1, $2)",
+        [id, event.rows[0]!.id],
+      );
+      await s.db.query("update outbox set fanned_out_at = now() where id = $1", [event.rows[0]!.id]);
+      return reply.status(202).send({ queued: true, event_id: event.rows[0]!.id });
+    });
+
     app.get("/webhooks/:id/deliveries", { preHandler: admin }, async (req) => {
       const { id } = z.object({ id: z.uuid() }).parse(req.params);
       const r = await s.db.query(
