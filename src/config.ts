@@ -43,6 +43,8 @@ const schema = z
     ROLLBOOK_ENABLE_WEBHOOKS: flag.default(true),
     ROLLBOOK_INDEXER_INTERVAL_SECS: z.coerce.number().positive().default(5),
     ROLLBOOK_KEEPER_INTERVAL_SECS: z.coerce.number().positive().default(60),
+    /** /health/ready fails when the indexer is more than this many ledgers behind (about 5 s each). */
+    ROLLBOOK_READY_MAX_LAG_LEDGERS: z.coerce.number().int().positive().default(120),
 
     /** The keeper account set in the repo contract. Without it the keeper only watches. */
     ROLLBOOK_KEEPER_SECRET: optional(secretKey),

@@ -11,6 +11,7 @@ import { DocumentError } from "../agreements/documents.js";
 import type { Keeper } from "../keeper/keeper.js";
 import type { Indexer } from "../indexer/indexer.js";
 import type { Services } from "../services.js";
+import { assessReadiness } from "./readiness.js";
 import { agreementRoutes } from "./routes/agreements.js";
 import { coreRoutes } from "./routes/core.js";
 import { noticeRoutes } from "./routes/notices.js";
@@ -73,9 +74,36 @@ export async function buildApi(deps: ApiDeps, app: FastifyInstance = Fastify()):
   await app.register(repoRoutes(deps), { prefix: "/v1" });
   await app.register(noticeRoutes(deps), { prefix: "/v1" });
   await app.register(webhookRoutes(deps), { prefix: "/v1" });
+  // Liveness: the process is up and the database answers.
   app.get("/health", async () => {
     await deps.services.db.query("select 1");
     return { ok: true };
+  });
+  // Readiness: also caught up with the chain. 503 when any check fails.
+  app.get("/health/ready", async (_req, reply) => {
+    const { db, chain } = deps.services;
+    const [database, latestLedger] = await Promise.all([
+      db.query("select 1").then(() => true, () => false),
+      chain.latestLedger().then((l) => l.sequence, () => null),
+    ]);
+    const result = assessReadiness({
+      now: Date.now(),
+      database,
+      latestLedger,
+      indexer: {
+        enabled: config.ROLLBOOK_ENABLE_INDEXER && Boolean(deps.indexer),
+        lastRun: deps.indexer?.lastRun,
+        lastError: deps.indexer?.lastError,
+      },
+      keeper: {
+        enabled: config.ROLLBOOK_ENABLE_KEEPER && Boolean(deps.keeper),
+        lastRunAt: deps.keeper?.status.last_run_at ?? null,
+        lastError: deps.keeper?.status.last_error ?? null,
+        intervalSecs: config.ROLLBOOK_KEEPER_INTERVAL_SECS,
+      },
+      maxLagLedgers: config.ROLLBOOK_READY_MAX_LAG_LEDGERS,
+    });
+    return reply.status(result.ready ? 200 : 503).send(result);
   });
   return app;
 }
