@@ -1,0 +1,30 @@
+name: Bug report
+description: The API, keeper, notices or webhooks behave differently from what the code, docs or contracts say
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: The request or event, and the response, log line or notice you got.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+      description: Point to the doc, contract view or GMRA/MRA paragraph that says so, if there is one.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: How to reproduce
+      description: A failing test is best. Otherwise the curl command, repo id or testnet transaction hash.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Commit and contract versions
+      description: The backend commit, and `contract_versions` from `GET /v1/network`.

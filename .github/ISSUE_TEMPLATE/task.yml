@@ -1,0 +1,34 @@
+name: Task
+description: A scoped piece of work (feature, test, docs) for a contributor to pick up
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: Goal
+      description: What should be true when this is done, in one or two sentences.
+    validations:
+      required: true
+  - type: textarea
+    id: files
+    attributes:
+      label: Where
+      description: The files, routes or modules involved.
+    validations:
+      required: true
+  - type: textarea
+    id: done
+    attributes:
+      label: Acceptance criteria
+      description: A checklist a reviewer can tick off. Include the tests expected.
+      value: |
+        - [ ] 
+        - [ ] Tests cover the change; `npm run typecheck` and `npm test` pass
+    validations:
+      required: true
+  - type: dropdown
+    id: size
+    attributes:
+      label: Size
+      options: [good first issue, medium, large]
+    validations:
+      required: true
