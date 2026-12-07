@@ -140,3 +140,22 @@ describe("webhook admin", () => {
     expect(deliveries[0].status).toBe("pending");
   });
 });
+
+describe("notice verification", () => {
+  it("recognises an issued notice from its webhook data, and flags any change", async () => {
+    const { issueNotice } = await import("../src/notices/notices.js");
+    await db.query("truncate notices, outbox cascade");
+    await issueNotice(db, {
+      kind: "margin_call", repo_id: 1, agreement_id: 1, recipients: [SELLER, BUYER], dedupe_key: "verify:1",
+      title: "Margin call", lines: ["Deliver 5"], facts: { amount: 5n },
+    });
+    const data = (await db.query("select payload from outbox")).rows[0].payload;
+
+    const ok = (await post("/v1/notices/verify", { payload: data }, { "content-type": "application/json" })).json();
+    expect(ok).toMatchObject({ issued_by_this_backend: true, matches_claimed_hash: true, body_text_matches: true });
+
+    const altered = { ...data, facts: { ...data.facts, amount: "500" } };
+    const bad = (await post("/v1/notices/verify", { payload: altered }, { "content-type": "application/json" })).json();
+    expect(bad).toMatchObject({ issued_by_this_backend: false, matches_claimed_hash: false });
+  });
+});
