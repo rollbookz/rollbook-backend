@@ -1,0 +1,142 @@
+import { createHash } from "node:crypto";
+import Fastify, { type FastifyInstance } from "fastify";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { buildApi } from "../src/api/server.js";
+import type { Repo } from "../src/chain/types.js";
+import { migrate } from "../src/db/migrate.js";
+import { createPool, type Db } from "../src/db/pool.js";
+import * as store from "../src/db/store.js";
+import type { Services } from "../src/services.js";
+
+const URL = process.env.TEST_DATABASE_URL ?? "postgres://rollbook@localhost:54331/rollbook_test";
+const ADMIN = "test-admin-token-0123456789abcdef";
+const SELLER = "GS".padEnd(56, "S");
+const BUYER = "GB".padEnd(56, "B");
+const DOC = Buffer.from("executed GMRA 2011, test copy");
+const DOC_HASH = createHash("sha256").update(DOC).digest("hex");
+
+let db: Db;
+let app: FastifyInstance;
+
+const repo = (over: Partial<Repo> = {}): Repo => ({
+  id: 1, agreement_id: 1, seller: SELLER, buyer: BUYER, proposer: SELLER, kind: "Fixed", status: "Active",
+  cash_asset: "C1", principal: 100n, rate_bps: 0, day_count: "Act360", collateral_asset: "C2", collateral_units: 110n,
+  cash_margin: 0n, margin_method: "Haircut", margin_bps: 200, min_transfer: 1n, term_secs: 3600, notice_secs: 0,
+  max_rolls: 0, early_termination: false, confirmation_hash: createHash("sha256").update("confirmation").digest("hex"),
+  expires_at: 0, created_at: 0, opened_at: 0, accrual_start: 0, maturity: 0, roll_count: 0, rolling_stopped: false,
+  closed_at: 0, ...over,
+});
+
+beforeAll(async () => {
+  db = createPool(URL);
+  await db.query("drop schema public cascade; create schema public");
+  await migrate(db);
+  // Only the parts of the chain these routes touch; reads that would hit
+  // the network fail loudly instead of returning invented data.
+  const chain = {
+    getAgreement: async () => {
+      throw new Error("not on chain");
+    },
+    cashAsset: async () => ({ currency: "USD", decimals: 7, enabled: true }),
+  };
+  const services = {
+    config: { ROLLBOOK_ADMIN_TOKEN: ADMIN, ROLLBOOK_CORS_ORIGINS: [], ROLLBOOK_MAX_DOCUMENT_BYTES: 1024 * 1024 },
+    db,
+    chain,
+    assets: { get: async (id: string) => ({ contract_id: id, symbol: id, name: id, decimals: 7 }) },
+    currencies: { get: async () => "USD" },
+    log: Fastify().log,
+  } as unknown as Services;
+  app = await buildApi({ services }, Fastify());
+});
+afterAll(async () => {
+  await app.close();
+  await db.end();
+});
+beforeEach(async () => {
+  await db.query("truncate agreement_documents, repo_confirmations, chain_events, webhook_deliveries, outbox, webhook_subscriptions, repos, agreements cascade");
+  await store.upsertAgreement(db, {
+    id: 1, party_a: SELLER, party_b: BUYER, status: "Active", proposed_at: 1, signed_at: 2,
+    terms: { kind: "Gmra2011", document_hash: DOC_HASH, margin_deadline_secs: 3600, repurchase_grace_secs: 1800 },
+  });
+  await store.upsertRepo(db, repo(), { margin_call: null, substitution: null, close_out: null });
+});
+
+const post = (url: string, body: Buffer | object, headers: Record<string, string> = {}) =>
+  app.inject({
+    method: "POST", url, headers,
+    payload: body as never,
+  });
+
+describe("agreement documents", () => {
+  it("registers a document whose SHA-256 matches the on-chain hash", async () => {
+    const res = await post("/v1/agreements/1/document?filename=gmra.pdf", DOC, { "content-type": "application/octet-stream" });
+    expect(res.statusCode).toBe(201);
+    expect(res.json()).toMatchObject({ document_verified: true, document: { filename: "gmra.pdf", size_bytes: DOC.length } });
+    const again = await app.inject({ url: "/v1/agreements/1" });
+    expect(again.json().document.document_hash).toBe(DOC_HASH);
+  });
+  it("refuses a document with a different hash, and stores nothing", async () => {
+    const res = await post("/v1/agreements/1/document", Buffer.from("tampered"), { "content-type": "application/octet-stream" });
+    expect(res.statusCode).toBe(422);
+    expect(res.json().error).toContain("does not match the on-chain hash");
+    expect((await app.inject({ url: "/v1/agreements/1" })).json().document).toBeNull();
+  });
+  it("answers 404 for an agreement that is neither stored nor on chain", async () => {
+    const res = await post("/v1/agreements/9/document", DOC, { "content-type": "application/octet-stream" });
+    expect(res.statusCode).toBe(404);
+  });
+  it("hashes a file without registering it", async () => {
+    const res = await post("/v1/documents/hash", DOC, { "content-type": "application/octet-stream" });
+    expect(res.json()).toEqual({ sha256: DOC_HASH, size_bytes: DOC.length });
+  });
+});
+
+describe("trade confirmations", () => {
+  it("stores a confirmation only if it hashes to the on-chain confirmation_hash", async () => {
+    const ok = await post("/v1/repos/1/confirmation", Buffer.from("confirmation"), { "content-type": "application/octet-stream" });
+    expect(ok.statusCode).toBe(201);
+    const bad = await post("/v1/repos/1/confirmation", Buffer.from("other"), { "content-type": "application/octet-stream" });
+    expect(bad.statusCode).toBe(422);
+    expect((await app.inject({ url: "/v1/repos/1" })).json().confirmation.body).toBe("confirmation");
+  });
+});
+
+describe("repo timeline", () => {
+  it("lists a repo's events oldest first and leaves out other repos and agreements", async () => {
+    const ev = (id: string, name: string, subject: number) =>
+      store.insertEvent(db, { id, ledger: 1, ledger_closed_at: "2026-12-07T00:00:00Z", tx_hash: "t", contract_id: "C", name, subject_id: subject, data: {} });
+    await ev("0002", "repo_opened", 1);
+    await ev("0001", "repo_proposed", 1);
+    await ev("0003", "repo_opened", 2);
+    await ev("0004", "agreement_signed", 1);
+    const res = await app.inject({ url: "/v1/repos/1/events" });
+    expect(res.json().events.map((e: { name: string }) => e.name)).toEqual(["repo_proposed", "repo_opened"]);
+    expect((await app.inject({ url: "/v1/repos/77/events" })).statusCode).toBe(404);
+  });
+});
+
+describe("webhook admin", () => {
+  const auth = { authorization: `Bearer ${ADMIN}`, "content-type": "application/json" };
+  it("needs the admin token", async () => {
+    const res = await post("/v1/webhooks", { url: "https://example.com/h" }, { "content-type": "application/json" });
+    expect(res.statusCode).toBe(401);
+  });
+  it("rejects plain-http and private-address receivers", async () => {
+    expect((await post("/v1/webhooks", { url: "http://example.com/h" }, auth)).statusCode).toBe(400);
+    expect((await post("/v1/webhooks", { url: "https://10.0.0.5/h" }, auth)).statusCode).toBe(400);
+  });
+  it("shows the secret once and queues a test delivery for that subscription only", async () => {
+    const created = await post("/v1/webhooks", { url: "http://127.0.0.1:9/h", event_types: ["nothing.*"] }, auth);
+    expect(created.statusCode).toBe(201);
+    const { id, secret } = created.json();
+    expect(secret).toMatch(/^whsec_/);
+    expect((await app.inject({ url: "/v1/webhooks", headers: auth })).json().webhooks[0].secret).toBeUndefined();
+
+    const test = await post(`/v1/webhooks/${id}/test`, {}, auth);
+    expect(test.statusCode).toBe(202);
+    const deliveries = (await app.inject({ url: `/v1/webhooks/${id}/deliveries`, headers: auth })).json().deliveries;
+    expect(deliveries).toHaveLength(1);
+    expect(deliveries[0].status).toBe("pending");
+  });
+});
