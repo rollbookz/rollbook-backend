@@ -5,6 +5,7 @@
 import { transaction, type Db } from "../db/pool.js";
 import type { FastifyBaseLogger } from "fastify";
 import { nextDelaySecs, sign, typeMatches } from "./sign.js";
+import { PollLoop } from "../loop.js";
 
 const TICK_MS = 2_000;
 const DELIVERY_TIMEOUT_MS = 10_000;
@@ -18,7 +19,7 @@ interface Subscription {
 }
 
 export class WebhookDispatcher {
-  private timer: NodeJS.Timeout | undefined;
+  private loop: PollLoop | undefined;
   private running = false;
 
   constructor(
@@ -28,15 +29,13 @@ export class WebhookDispatcher {
   ) {}
 
   start(): void {
-    const loop = async () => {
-      await this.tick();
-      this.timer = setTimeout(loop, TICK_MS);
-    };
-    void loop();
+    this.loop ??= new PollLoop(() => this.tick(), TICK_MS);
+    this.loop.start();
   }
 
-  stop(): void {
-    if (this.timer) clearTimeout(this.timer);
+  /** Stops polling; resolves when the pass in progress has finished. */
+  async stop(): Promise<void> {
+    await this.loop?.stop();
   }
 
   async tick(): Promise<void> {

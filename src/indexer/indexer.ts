@@ -17,6 +17,7 @@ import * as n from "../notices/builders.js";
 import { issueNotice } from "../notices/notices.js";
 import { repoContext, type Services } from "../services.js";
 import { reconcile, syncAgreement, syncRepo } from "./sync.js";
+import { PollLoop } from "../loop.js";
 
 const CURSOR_KEY = "events_cursor";
 const PAGE_LIMIT = 200;
@@ -62,7 +63,7 @@ export function decodeEvent(s: Pick<Services, "chain">, e: rpc.Api.EventResponse
 }
 
 export class Indexer {
-  private timer: NodeJS.Timeout | undefined;
+  private loop: PollLoop | undefined;
   private running = false;
   private lastReconcile = 0;
   lastRun: { at: string; events: number; ledger: number } | undefined;
@@ -71,15 +72,13 @@ export class Indexer {
   constructor(private readonly s: Services) {}
 
   start(): void {
-    const loop = async () => {
-      await this.tick();
-      this.timer = setTimeout(loop, this.s.config.ROLLBOOK_INDEXER_INTERVAL_SECS * 1000);
-    };
-    void loop();
+    this.loop ??= new PollLoop(() => this.tick(), this.s.config.ROLLBOOK_INDEXER_INTERVAL_SECS * 1000);
+    this.loop.start();
   }
 
-  stop(): void {
-    if (this.timer) clearTimeout(this.timer);
+  /** Stops polling; resolves when the pass in progress has finished. */
+  async stop(): Promise<void> {
+    await this.loop?.stop();
   }
 
   /** One polling pass: drain every page up to the latest ledger. */

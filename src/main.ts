@@ -48,13 +48,23 @@ if (config.ROLLBOOK_ENABLE_INDEXER) indexer.start();
 if (config.ROLLBOOK_ENABLE_KEEPER) keeper.start();
 if (config.ROLLBOOK_ENABLE_WEBHOOKS) webhooks.start();
 
+// Graceful shutdown: stop taking requests, let each loop finish the pass it
+// is in (a keeper transaction or a webhook delivery is never cut off), then
+// close the database. A second signal, or 30 seconds, forces the exit.
+let shuttingDown = false;
 for (const sig of ["SIGINT", "SIGTERM"] as const) {
   process.on(sig, async () => {
-    indexer.stop();
-    keeper.stop();
-    webhooks.stop();
+    if (shuttingDown) process.exit(1);
+    shuttingDown = true;
+    app.log.info({ signal: sig }, "shutting down");
+    setTimeout(() => {
+      app.log.error("shutdown took over 30s; exiting");
+      process.exit(1);
+    }, 30_000).unref();
     await app.close();
+    await Promise.all([indexer.stop(), keeper.stop(), webhooks.stop()]);
     await db.end();
+    app.log.info("stopped");
     process.exit(0);
   });
 }

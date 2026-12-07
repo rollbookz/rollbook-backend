@@ -25,6 +25,7 @@ import { syncRepo } from "../indexer/sync.js";
 import * as n from "../notices/builders.js";
 import { issueNotice } from "../notices/notices.js";
 import { repoContext, type Services } from "../services.js";
+import { PollLoop } from "../loop.js";
 
 /** The fixed test NAV: 1.00 in 18 decimals. Only for the labelled test assets. */
 export const TEST_NAV_VALUE = 10n ** 18n;
@@ -44,7 +45,7 @@ export interface KeeperStatus {
 export class Keeper {
   private writer: ChainWriter | undefined;
   private navWriter: ChainWriter | undefined;
-  private timer: NodeJS.Timeout | undefined;
+  private loop: PollLoop | undefined;
   private running = false;
   private lastValuationAt = new Map<number, number>();
   readonly status: KeeperStatus = {
@@ -81,15 +82,13 @@ export class Keeper {
   }
 
   start(): void {
-    const loop = async () => {
-      await this.tick();
-      this.timer = setTimeout(loop, this.s.config.ROLLBOOK_KEEPER_INTERVAL_SECS * 1000);
-    };
-    void loop();
+    this.loop ??= new PollLoop(() => this.tick(), this.s.config.ROLLBOOK_KEEPER_INTERVAL_SECS * 1000);
+    this.loop.start();
   }
 
-  stop(): void {
-    if (this.timer) clearTimeout(this.timer);
+  /** Stops polling; resolves when the pass in progress has finished. */
+  async stop(): Promise<void> {
+    await this.loop?.stop();
   }
 
   async tick(now = Math.floor(Date.now() / 1000) - CLOCK_MARGIN_SECS): Promise<void> {
