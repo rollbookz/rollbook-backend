@@ -25,10 +25,9 @@ The full list (test assets, the OpenZeppelin RWA stack, identities) is in the [c
 Requires Node 22.12 or later and Postgres 16.
 
 ```sh
-# Postgres: use your own instance (this project uses port 54331)
-initdb -D .pg/data -U rollbook --auth=trust
-pg_ctl -D .pg/data -o "-p 54331 -k /tmp -c listen_addresses=localhost" start
-createdb -h localhost -p 54331 -U rollbook rollbook
+# Postgres without Docker: creates .pg/, starts it on port 54331, creates the
+# rollbook and rollbook_test databases (needs Postgres 16 binaries)
+./scripts/dev-postgres.sh
 
 cp .env.example .env     # set ROLLBOOK_KEEPER_SECRET to run the keeper
 npm install
@@ -55,6 +54,7 @@ Amounts are decimal strings in each token's smallest unit. Token decimals come w
 | `GET /v1/repos?account=&status=&agreement_id=` | positions |
 | `GET /v1/repos/:id` | one position with margin call, substitution and close-out |
 | `GET /v1/repos/:id/exposure` | the contract's live valuation and default status |
+| `GET /v1/repos/:id/events` | the contract events for this repo, oldest first: its audit trail |
 | `GET /v1/repos/:id/valuations` | valuation history taken by the keeper |
 | `GET /v1/repos/:id/close-out` | on-chain close-out record, or a pro-forma for an active repo |
 | `POST /v1/repos/:id/confirmation` | store the trade confirmation; accepted only if its SHA-256 equals the on-chain `confirmation_hash` |
@@ -64,7 +64,7 @@ Amounts are decimal strings in each token's smallest unit. Token decimals come w
 | `GET /v1/notices?account=&repo_id=`, `/v1/notices/:id` | notices |
 | `GET /v1/events` | indexed contract events |
 | `GET /v1/keeper` | keeper status and action log |
-| `POST /v1/webhooks`, `GET /v1/webhooks`, `DELETE /v1/webhooks/:id`, `GET /v1/webhooks/:id/deliveries` | subscriptions (admin token) |
+| `POST /v1/webhooks`, `GET /v1/webhooks`, `DELETE /v1/webhooks/:id`, `POST /v1/webhooks/:id/test`, `GET /v1/webhooks/:id/deliveries` | subscriptions (admin token); `test` sends a `webhook.test` event to one subscription so a receiver can be checked end to end |
 
 ### Webhooks
 
@@ -91,7 +91,8 @@ Each delivery is a JSON POST with `Rollbook-Signature: t=<unix>,v1=<hex>`, where
 
 ```sh
 npm run typecheck
-npm test            # unit tests, plus webhook tests against TEST_DATABASE_URL (default: rollbook_test on port 54331)
+npm test            # unit tests, plus API, keeper and webhook tests against TEST_DATABASE_URL
+                    # (default: rollbook_test on port 54331; run scripts/dev-postgres.sh first)
 npm run build
 ```
 
