@@ -68,6 +68,18 @@ export const repoRoutes =
       return { repo_id: repoId, exposure, default_reason, margin_call: record.margin_call };
     });
 
+    /** Everything the contract emitted for this repo, oldest first: its audit trail. */
+    app.get("/repos/:id/events", async (req) => {
+      const { id: repoId } = id.parse(req.params);
+      if (!(await store.getRepo(s.db, repoId))) throw new HttpError(404, "unknown repo");
+      const r = await s.db.query(
+        `select id, ledger, ledger_closed_at, tx_hash, name, data from chain_events
+         where subject_id = $1 and name not like 'agreement\_%' order by id`,
+        [repoId],
+      );
+      return { events: r.rows };
+    });
+
     app.get("/repos/:id/valuations", async (req) => {
       const { id: repoId } = id.parse(req.params);
       return { valuations: await store.listValuations(s.db, repoId) };
