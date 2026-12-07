@@ -19,6 +19,8 @@ export interface Services {
   assets: AssetDirectory;
   log: FastifyBaseLogger;
   currencies: CurrencyDirectory;
+  /** Contract versions read at startup. */
+  contractVersions?: { repo_agreement: string | null; price_adapter: string | null };
 }
 
 /** The currency each cash token represents, as set in the repo contract. */

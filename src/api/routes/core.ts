@@ -18,6 +18,7 @@ export const coreRoutes =
         repo_contract: s.config.ROLLBOOK_REPO_CONTRACT,
         price_adapter: s.config.ROLLBOOK_PRICE_ADAPTER,
         contract_config: onChain,
+        contract_versions: s.contractVersions ?? null,
         indexer: indexer ? { last_run: indexer.lastRun ?? null, last_error: indexer.lastError ?? null } : null,
         keeper: keeper?.status ?? null,
       };

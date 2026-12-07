@@ -166,6 +166,16 @@ export class RollbookChain {
   // Repo agreement reads
   // ------------------------------------------------------------------
 
+  /** Each contract's `version()`, or null if the deployed code predates it. */
+  async versions(): Promise<{ repo_agreement: string | null; price_adapter: string | null }> {
+    const one = async (client: DynamicClient) => {
+      if (!client.version) return null;
+      return String(await this.read(client, "version"));
+    };
+    const [repo_agreement, price_adapter] = await Promise.all([one(this.repo), one(this.adapter)]);
+    return { repo_agreement, price_adapter };
+  }
+
   async config(): Promise<ContractConfig> {
     return d.toConfig((await this.read(this.repo, "config")) as never);
   }

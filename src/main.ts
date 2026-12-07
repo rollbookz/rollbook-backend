@@ -9,6 +9,7 @@ import { Indexer } from "./indexer/indexer.js";
 import { Keeper } from "./keeper/keeper.js";
 import { CurrencyDirectory, type Services } from "./services.js";
 import { WebhookDispatcher } from "./webhooks/dispatcher.js";
+import { versionProblems } from "./chain/version.js";
 
 const config = loadConfig();
 const app = Fastify({ logger: { level: config.LOG_LEVEL } });
@@ -29,6 +30,11 @@ const services: Services = {
   currencies: new CurrencyDirectory(chain),
   log: app.log,
 };
+
+// Refuse nothing, but say loudly if the contracts are not what this code expects.
+services.contractVersions = await chain.versions();
+app.log.info(services.contractVersions, "contract versions");
+for (const problem of versionProblems(services.contractVersions)) app.log.warn(problem);
 
 const indexer = new Indexer(services);
 const keeper = new Keeper(services);
