@@ -12,10 +12,15 @@ export const noticeRoutes =
         .object({
           account: z.string().optional(),
           repo_id: z.coerce.number().int().optional(),
+          /** Comma separated, for example `margin_call,margin_call_overdue`. */
+          kind: z.string().optional(),
+          since: z.coerce.date().optional(),
+          until: z.coerce.date().optional(),
           limit: z.coerce.number().int().min(1).max(500).default(100),
         })
         .parse(req.query);
-      return { notices: await listNotices(s.db, q) };
+      const { kind, ...rest } = q;
+      return { notices: await listNotices(s.db, { ...rest, kinds: kind?.split(",").filter(Boolean) }) };
     });
 
     /**

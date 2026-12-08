@@ -141,6 +141,27 @@ describe("webhook admin", () => {
   });
 });
 
+describe("notice filters", () => {
+  it("narrows by kind and by time window", async () => {
+    const { issueNotice } = await import("../src/notices/notices.js");
+    await db.query("truncate notices, outbox cascade");
+    const base = { repo_id: 1, agreement_id: 1, recipients: [SELLER, BUYER], title: "t", lines: [], facts: {} };
+    await issueNotice(db, { ...base, kind: "margin_call", dedupe_key: "f:1" }, new Date("2026-12-01T00:00:00Z"));
+    await issueNotice(db, { ...base, kind: "margin_call_overdue", dedupe_key: "f:2" }, new Date("2026-12-02T00:00:00Z"));
+    await issueNotice(db, { ...base, kind: "repurchase_overdue", dedupe_key: "f:3" }, new Date("2026-12-03T00:00:00Z"));
+    const kinds = async (qs: string) => (await app.inject({ url: `/v1/notices?${qs}` })).json().notices.map((n: { kind: string }) => n.kind);
+
+    expect(await kinds("")).toEqual(["repurchase_overdue", "margin_call_overdue", "margin_call"]);
+    expect(await kinds("kind=margin_call")).toEqual(["margin_call"]);
+    expect(await kinds("kind=margin_call,margin_call_overdue")).toEqual(["margin_call_overdue", "margin_call"]);
+    // since is inclusive, until is exclusive, so consecutive polls never overlap.
+    expect(await kinds("since=2026-12-02T00:00:00Z")).toEqual(["repurchase_overdue", "margin_call_overdue"]);
+    expect(await kinds("until=2026-12-02T00:00:00Z")).toEqual(["margin_call"]);
+    expect(await kinds("since=2026-12-02T00:00:00Z&until=2026-12-03T00:00:00Z")).toEqual(["margin_call_overdue"]);
+    expect((await app.inject({ url: "/v1/notices?since=yesterday-ish" })).statusCode).toBe(400);
+  });
+});
+
 describe("webhook secret rotation", () => {
   const auth = { authorization: `Bearer ${ADMIN}`, "content-type": "application/json" };
   it("issues a new secret, stores it, and keeps the subscription", async () => {

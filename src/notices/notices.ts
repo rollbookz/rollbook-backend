@@ -115,7 +115,19 @@ export async function issueNotice(q: Queryable, n: Notice, now = new Date()): Pr
   return id;
 }
 
-export async function listNotices(q: Queryable, filter: { account?: string; repo_id?: number; limit?: number }) {
+export interface NoticeFilter {
+  account?: string;
+  repo_id?: number;
+  /** Only these kinds, for example `margin_call`. */
+  kinds?: string[];
+  /** Only notices issued at or after this time. */
+  since?: Date;
+  /** Only notices issued before this time. */
+  until?: Date;
+  limit?: number;
+}
+
+export async function listNotices(q: Queryable, filter: NoticeFilter) {
   const where: string[] = [];
   const args: unknown[] = [];
   if (filter.account) {
@@ -125,6 +137,18 @@ export async function listNotices(q: Queryable, filter: { account?: string; repo
   if (filter.repo_id !== undefined) {
     args.push(filter.repo_id);
     where.push(`repo_id = $${args.length}`);
+  }
+  if (filter.kinds?.length) {
+    args.push(filter.kinds);
+    where.push(`kind = any($${args.length})`);
+  }
+  if (filter.since) {
+    args.push(filter.since);
+    where.push(`created_at >= $${args.length}`);
+  }
+  if (filter.until) {
+    args.push(filter.until);
+    where.push(`created_at < $${args.length}`);
   }
   args.push(filter.limit ?? 100);
   const r = await q.query(
