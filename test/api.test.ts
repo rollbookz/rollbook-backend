@@ -141,6 +141,32 @@ describe("webhook admin", () => {
   });
 });
 
+describe("webhook secret rotation", () => {
+  const auth = { authorization: `Bearer ${ADMIN}`, "content-type": "application/json" };
+  it("issues a new secret, stores it, and keeps the subscription", async () => {
+    const created = (await post("/v1/webhooks", { url: "http://127.0.0.1:9/h", description: "rotate me" }, auth)).json();
+    const stored = async () => (await db.query("select secret from webhook_subscriptions where id = $1", [created.id])).rows[0].secret;
+    expect(await stored()).toBe(created.secret);
+
+    const rotated = await post(`/v1/webhooks/${created.id}/rotate-secret`, {}, auth);
+    expect(rotated.statusCode).toBe(200);
+    const { secret } = rotated.json();
+    expect(secret).toMatch(/^whsec_/);
+    expect(secret).not.toBe(created.secret);
+    expect(await stored()).toBe(secret);
+
+    // Still listed, and the list never shows a secret.
+    const listed = (await app.inject({ url: "/v1/webhooks", headers: auth })).json().webhooks;
+    expect(listed.find((w: { id: string }) => w.id === created.id)).toMatchObject({ description: "rotate me", active: true });
+    expect(JSON.stringify(listed)).not.toContain(secret);
+  });
+  it("needs the admin token and a known subscription", async () => {
+    const id = "00000000-0000-4000-8000-000000000000";
+    expect((await post(`/v1/webhooks/${id}/rotate-secret`, {}, { "content-type": "application/json" })).statusCode).toBe(401);
+    expect((await post(`/v1/webhooks/${id}/rotate-secret`, {}, auth)).statusCode).toBe(404);
+  });
+});
+
 describe("notice verification", () => {
   it("recognises an issued notice from its webhook data, and flags any change", async () => {
     const { issueNotice } = await import("../src/notices/notices.js");

@@ -53,6 +53,20 @@ export const webhookRoutes =
       return reply.status(204).send();
     });
 
+    /**
+     * Replaces a subscription's signing secret and returns the new one, once.
+     * Use it when a secret may have leaked. The subscription, its filters and
+     * its delivery history stay. Deliveries still waiting to be retried are
+     * signed with the new secret, so update the receiver straight after.
+     */
+    app.post("/webhooks/:id/rotate-secret", { preHandler: admin }, async (req) => {
+      const { id } = z.object({ id: z.uuid() }).parse(req.params);
+      const secret = newSecret();
+      const r = await s.db.query("update webhook_subscriptions set secret = $2 where id = $1", [id, secret]);
+      if (!r.rowCount) throw new HttpError(404, "unknown webhook");
+      return { id, secret };
+    });
+
     /** Queues a `webhook.test` event for one subscription, to check a receiver end to end. */
     app.post("/webhooks/:id/test", { preHandler: admin }, async (req, reply) => {
       const { id } = z.object({ id: z.uuid() }).parse(req.params);

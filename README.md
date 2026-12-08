@@ -67,7 +67,7 @@ Amounts are decimal strings in each token's smallest unit. Token decimals come w
 | `GET /v1/keeper` | keeper status and action log |
 | `GET /health` | liveness: process up, database answers |
 | `GET /health/ready` | readiness: also RPC reachable, indexer within `ROLLBOOK_READY_MAX_LAG_LEDGERS` of the chain, keeper pass within three intervals. 503 with the failing check otherwise |
-| `POST /v1/webhooks`, `GET /v1/webhooks`, `DELETE /v1/webhooks/:id`, `POST /v1/webhooks/:id/test`, `GET /v1/webhooks/:id/deliveries` | subscriptions (admin token); `test` sends a `webhook.test` event to one subscription so a receiver can be checked end to end |
+| `POST /v1/webhooks`, `GET /v1/webhooks`, `DELETE /v1/webhooks/:id`, `POST /v1/webhooks/:id/test`, `POST /v1/webhooks/:id/rotate-secret`, `GET /v1/webhooks/:id/deliveries` | subscriptions (admin token); `test` sends a `webhook.test` event to one subscription so a receiver can be checked end to end; `rotate-secret` replaces a leaked signing secret and shows the new one once |
 
 ### Webhooks
 
