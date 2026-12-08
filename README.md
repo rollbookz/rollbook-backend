@@ -85,6 +85,10 @@ Each delivery is a JSON POST with `Rollbook-Signature: t=<unix>,v1=<hex>`, where
 
 See [docs/integration.md](docs/integration.md) for polling, a runnable receiver ([examples/webhook-receiver.mjs](examples/webhook-receiver.mjs)), notice checking and every notice kind.
 
+### Rate limit
+
+The unauthenticated POST endpoints (document hashing and registration, confirmations, notice verification) are limited to `ROLLBOOK_RATE_LIMIT_PER_MIN` requests per client address, 60 by default; `0` turns it off. A refused request gets `429` with `Retry-After`. The counters live in this process, so behind a reverse proxy set `ROLLBOOK_TRUST_PROXY=true` (so the client address is the real one) and limit at the proxy too if you run several instances.
+
 ## Notes and limits
 
 - **Net exposure is a view.** The contract margins each repo against its own collateral. `/v1/exposure` nets the per-repo figures across an agreement as GMRA para 4(c) would, so a desk can see the agreement-level position. It does not move collateral.

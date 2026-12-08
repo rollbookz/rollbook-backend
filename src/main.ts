@@ -12,7 +12,7 @@ import { WebhookDispatcher } from "./webhooks/dispatcher.js";
 import { versionProblems } from "./chain/version.js";
 
 const config = loadConfig();
-const app = Fastify({ logger: { level: config.LOG_LEVEL } });
+const app = Fastify({ logger: { level: config.LOG_LEVEL }, trustProxy: config.ROLLBOOK_TRUST_PROXY });
 const db = createPool(config.DATABASE_URL);
 await migrate(db);
 

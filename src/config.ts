@@ -66,6 +66,14 @@ const schema = z
     /** Bearer token for the admin endpoints (webhook subscriptions). */
     ROLLBOOK_ADMIN_TOKEN: optional(z.string().min(24, "use at least 24 characters")),
     ROLLBOOK_CORS_ORIGINS: list.default(["http://localhost:3000"]),
+    /**
+     * Requests per minute per client address on the unauthenticated POST
+     * endpoints (document hashing and registration, confirmations, notice
+     * verification). 0 turns the limit off. Behind a reverse proxy, also set
+     * ROLLBOOK_TRUST_PROXY so the client address is the real one.
+     */
+    ROLLBOOK_RATE_LIMIT_PER_MIN: z.coerce.number().int().nonnegative().default(60),
+    ROLLBOOK_TRUST_PROXY: flag,
     /** Largest agreement document accepted for hashing, in bytes. */
     ROLLBOOK_MAX_DOCUMENT_BYTES: z.coerce.number().int().positive().default(25 * 1024 * 1024),
   })

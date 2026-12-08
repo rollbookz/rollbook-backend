@@ -12,6 +12,7 @@ import type { Keeper } from "../keeper/keeper.js";
 import type { Indexer } from "../indexer/indexer.js";
 import type { Services } from "../services.js";
 import { assessReadiness } from "./readiness.js";
+import { RateLimiter } from "./ratelimit.js";
 import { agreementRoutes } from "./routes/agreements.js";
 import { coreRoutes } from "./routes/core.js";
 import { noticeRoutes } from "./routes/notices.js";
@@ -50,6 +51,22 @@ export async function buildApi(deps: ApiDeps, app: FastifyInstance = Fastify()):
     { parseAs: "buffer", bodyLimit: config.ROLLBOOK_MAX_DOCUMENT_BYTES },
     (_req, body, done) => done(null, body),
   );
+
+  // Unauthenticated POSTs each hash or store something, so they are limited
+  // per client address. Webhook admin routes have their own token.
+  const perMinute = config.ROLLBOOK_RATE_LIMIT_PER_MIN ?? 0;
+  if (perMinute > 0) {
+    const limiter = new RateLimiter(perMinute, 60_000);
+    app.addHook("onRequest", async (req, reply) => {
+      if (req.method !== "POST" || req.url.startsWith("/v1/webhooks")) return;
+      const result = limiter.hit(req.ip);
+      reply.header("ratelimit-remaining", String(result.remaining));
+      if (!result.ok) {
+        reply.header("retry-after", String(result.retryAfterSecs));
+        return reply.status(429).send({ error: "rate_limited", retry_after_secs: result.retryAfterSecs });
+      }
+    });
+  }
 
   app.setErrorHandler((err: unknown, req, reply) => {
     if (err instanceof ZodError) {
