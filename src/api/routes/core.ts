@@ -1,11 +1,11 @@
 /** Network info, assets and prices, counterparties, events and keeper status. */
 import type { FastifyPluginAsync } from "fastify";
-import { StrKey } from "@stellar/stellar-sdk";
 import { z } from "zod";
 import { PRICE_ERRORS } from "../../chain/types.js";
 import { HttpError, type ApiDeps } from "../server.js";
+import { stellarAddress } from "../params.js";
 
-const account = z.string().refine((v) => StrKey.isValidEd25519PublicKey(v) || StrKey.isValidContract(v), "not a Stellar address");
+const account = stellarAddress;
 
 export const coreRoutes =
   ({ services: s, keeper, indexer }: ApiDeps): FastifyPluginAsync =>

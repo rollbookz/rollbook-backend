@@ -11,6 +11,7 @@ import {
   type PositionValuation,
 } from "../../engine/valuation.js";
 import { syncRepo } from "../../indexer/sync.js";
+import { stellarAddress, repoStatuses } from "../params.js";
 import { HttpError, type ApiDeps } from "../server.js";
 import type { Services } from "../../services.js";
 
@@ -37,14 +38,14 @@ export const repoRoutes =
     app.get("/repos", async (req) => {
       const q = z
         .object({
-          account: z.string().optional(),
-          status: z.string().optional(),
+          account: stellarAddress.optional(),
+          status: repoStatuses.optional(),
           agreement_id: z.coerce.number().int().optional(),
         })
         .parse(req.query);
       const list = await store.listRepos(s.db, {
         account: q.account,
-        status: q.status?.split(",").filter(Boolean),
+        status: q.status,
         agreement_id: q.agreement_id,
       });
       return { repos: await Promise.all(list.map(describe)) };
@@ -115,7 +116,7 @@ export const repoRoutes =
      * active repos.
      */
     app.get("/exposure", async (req) => {
-      const q = z.object({ account: z.string().optional(), agreement_id: z.coerce.number().int().optional() }).parse(req.query);
+      const q = z.object({ account: stellarAddress.optional(), agreement_id: z.coerce.number().int().optional() }).parse(req.query);
       const repos = await store.listRepos(s.db, { account: q.account, status: ["Active"], agreement_id: q.agreement_id });
       const unvalued: { repo_id: number; reason: string }[] = [];
       const positions: PositionValuation[] = [];

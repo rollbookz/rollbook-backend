@@ -2,6 +2,7 @@ import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
 import { createHash } from "node:crypto";
 import { canonicalJson, getNotice, listNotices } from "../../notices/notices.js";
+import { stellarAddress } from "../params.js";
 import { HttpError, type ApiDeps } from "../server.js";
 
 export const noticeRoutes =
@@ -10,7 +11,7 @@ export const noticeRoutes =
     app.get("/notices", async (req) => {
       const q = z
         .object({
-          account: z.string().optional(),
+          account: stellarAddress.optional(),
           repo_id: z.coerce.number().int().optional(),
           /** Comma separated, for example `margin_call,margin_call_overdue`. */
           kind: z.string().optional(),

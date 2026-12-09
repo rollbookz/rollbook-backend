@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { Keypair } from "@stellar/stellar-sdk";
 import Fastify, { type FastifyInstance } from "fastify";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { buildApi } from "../src/api/server.js";
@@ -138,6 +139,33 @@ describe("webhook admin", () => {
     const deliveries = (await app.inject({ url: `/v1/webhooks/${id}/deliveries`, headers: auth })).json().deliveries;
     expect(deliveries).toHaveLength(1);
     expect(deliveries[0].status).toBe("pending");
+  });
+});
+
+describe("query validation", () => {
+  const status = async (url: string) => (await app.inject({ url })).statusCode;
+  const real = Keypair.random().publicKey();
+
+  it("rejects an account that is not a Stellar address, instead of returning an empty list", async () => {
+    for (const path of ["/v1/repos", "/v1/agreements", "/v1/notices", "/v1/exposure"]) {
+      expect(await status(`${path}?account=not-an-address`), path).toBe(400);
+      expect(await status(`${path}?account=${real}`), path).toBe(200);
+    }
+  });
+
+  it("rejects an unknown repo status and accepts a list of known ones", async () => {
+    const res = await app.inject({ url: "/v1/repos?status=Open" });
+    expect(res.statusCode).toBe(400);
+    expect(res.json().issues[0].path).toBe("status.0");
+    expect(await status("/v1/repos?status=Active,Proposed")).toBe(200);
+  });
+
+  it("rejects a webhook that filters on a malformed account", async () => {
+    const auth = { authorization: `Bearer ${ADMIN}`, "content-type": "application/json" };
+    const bad = await post("/v1/webhooks", { url: "http://127.0.0.1:9/h", accounts: ["GNOTREAL"] }, auth);
+    expect(bad.statusCode).toBe(400);
+    const good = await post("/v1/webhooks", { url: "http://127.0.0.1:9/h", accounts: [real] }, auth);
+    expect(good.statusCode).toBe(201);
   });
 });
 

@@ -4,12 +4,13 @@ import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
 import { isPrivateAddress } from "../../agreements/documents.js";
 import { newSecret } from "../../webhooks/sign.js";
+import { stellarAddress } from "../params.js";
 import { HttpError, requireAdmin, type ApiDeps } from "../server.js";
 
 const create = z.object({
   url: z.url(),
   event_types: z.array(z.string()).default([]),
-  accounts: z.array(z.string()).default([]),
+  accounts: z.array(stellarAddress).default([]),
   description: z.string().max(200).optional(),
 });
 

@@ -4,6 +4,7 @@ import { z } from "zod";
 import { fetchDocument, sha256Hex, DocumentError } from "../../agreements/documents.js";
 import * as store from "../../db/store.js";
 import { syncAgreement } from "../../indexer/sync.js";
+import { stellarAddress } from "../params.js";
 import { HttpError, type ApiDeps } from "../server.js";
 
 const id = z.object({ id: z.coerce.number().int().positive() });
@@ -21,7 +22,7 @@ export const agreementRoutes =
     }
 
     app.get("/agreements", async (req) => {
-      const q = z.object({ account: z.string().optional() }).parse(req.query);
+      const q = z.object({ account: stellarAddress.optional() }).parse(req.query);
       const list = await store.listAgreements(s.db, q.account);
       return { agreements: await Promise.all(list.map(view)) };
     });
