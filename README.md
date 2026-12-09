@@ -83,7 +83,7 @@ The response includes the signing secret once. `event_types` matches `notice.<ki
 
 Each delivery is a JSON POST with `Rollbook-Signature: t=<unix>,v1=<hex>`, where `v1 = HMAC-SHA256(secret, "<t>.<raw body>")`. Reject timestamps more than five minutes old. A non-2xx answer is retried after 30 s, 2 min, 10 min, 30 min, 1 h, 3 h, 6 h and 12 h, then marked failed. Delivery is at least once; use the event `id` to deduplicate. Redirects are not followed.
 
-See [docs/integration.md](docs/integration.md) for polling, a runnable receiver ([examples/webhook-receiver.mjs](examples/webhook-receiver.mjs)), notice checking and every notice kind.
+See [docs/architecture.md](docs/architecture.md) for how the parts fit together, and [docs/integration.md](docs/integration.md) for polling, a runnable receiver ([examples/webhook-receiver.mjs](examples/webhook-receiver.mjs)), notice checking and every notice kind.
 
 ### Rate limit
 
