@@ -169,6 +169,26 @@ describe("query validation", () => {
   });
 });
 
+describe("keeper log filters", () => {
+  it("filters by repo, action and status, and limits the rows", async () => {
+    await db.query("truncate keeper_actions");
+    const act = (action: string, repo_id: number, status: "succeeded" | "failed") => store.recordKeeperAction(db, { action, repo_id, status });
+    await act("roll", 1, "succeeded");
+    await act("roll", 2, "failed");
+    await act("issue_margin_call", 2, "succeeded");
+    await act("extend_ttl", 1, "succeeded");
+    const rows = async (qs: string) => (await app.inject({ url: `/v1/keeper?${qs}` })).json().actions.map((a: { action: string; repo_id: number }) => `${a.action}:${a.repo_id}`);
+
+    expect(await rows("")).toEqual(["extend_ttl:1", "issue_margin_call:2", "roll:2", "roll:1"]);
+    expect(await rows("repo_id=2")).toEqual(["issue_margin_call:2", "roll:2"]);
+    expect(await rows("action=roll")).toEqual(["roll:2", "roll:1"]);
+    expect(await rows("status=failed")).toEqual(["roll:2"]);
+    expect(await rows("repo_id=1&status=succeeded")).toEqual(["extend_ttl:1", "roll:1"]);
+    expect(await rows("limit=1")).toEqual(["extend_ttl:1"]);
+    expect((await app.inject({ url: "/v1/keeper?status=weird" })).statusCode).toBe(400);
+  });
+});
+
 describe("notice filters", () => {
   it("narrows by kind and by time window", async () => {
     const { issueNotice } = await import("../src/notices/notices.js");

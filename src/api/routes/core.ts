@@ -97,9 +97,33 @@ export const coreRoutes =
       return { events: r.rows.map((e) => ({ ...e, subject_id: e.subject_id === null ? null : Number(e.subject_id) })) };
     });
 
-    app.get("/keeper", async () => {
+    /**
+     * Keeper status and its action log, newest first. Filter with `repo_id`,
+     * `action` (for example `roll`) and `status` (`succeeded` or `failed`),
+     * for instance `?status=failed` to see what has been going wrong.
+     */
+    app.get("/keeper", async (req) => {
+      const q = z
+        .object({
+          repo_id: z.coerce.number().int().positive().optional(),
+          action: z.string().max(60).optional(),
+          status: z.enum(["succeeded", "failed"]).optional(),
+          limit: z.coerce.number().int().min(1).max(500).default(100),
+        })
+        .parse(req.query);
+      const where: string[] = [];
+      const args: unknown[] = [];
+      for (const column of ["repo_id", "action", "status"] as const) {
+        if (q[column] !== undefined) {
+          args.push(q[column]);
+          where.push(`${column} = $${args.length}`);
+        }
+      }
+      args.push(q.limit);
       const r = await s.db.query(
-        "select id, action, repo_id, asset, status, tx_hash, detail, created_at from keeper_actions order by id desc limit 100",
+        `select id, action, repo_id, asset, status, tx_hash, detail, created_at from keeper_actions
+         ${where.length ? `where ${where.join(" and ")}` : ""} order by id desc limit $${args.length}`,
+        args,
       );
       return {
         status: keeper?.status ?? null,

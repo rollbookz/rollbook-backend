@@ -64,7 +64,7 @@ Amounts are decimal strings in each token's smallest unit. Token decimals come w
 | `GET /v1/notices?account=&repo_id=&kind=&since=&until=`, `/v1/notices/:id` | notices, newest first. `kind` takes a comma list (`margin_call,margin_call_overdue`); `since` and `until` are ISO timestamps |
 | `POST /v1/notices/verify` | send `{"payload": <notice payload or webhook data>}`; returns its SHA-256 and whether this backend issued it, so an altered notice is caught |
 | `GET /v1/events` | indexed contract events |
-| `GET /v1/keeper` | keeper status and action log |
+| `GET /v1/keeper?repo_id=&action=&status=&limit=` | keeper status and its action log, newest first; `status=failed` shows what has been going wrong |
 | `GET /health` | liveness: process up, database answers |
 | `GET /health/ready` | readiness: also RPC reachable, indexer within `ROLLBOOK_READY_MAX_LAG_LEDGERS` of the chain, keeper pass within three intervals. 503 with the failing check otherwise |
 | `POST /v1/webhooks`, `GET /v1/webhooks`, `PATCH /v1/webhooks/:id`, `DELETE /v1/webhooks/:id`, `POST /v1/webhooks/:id/test`, `POST /v1/webhooks/:id/rotate-secret`, `GET /v1/webhooks/:id/deliveries` | subscriptions (admin token); `test` sends a `webhook.test` event to one subscription so a receiver can be checked end to end; `PATCH` pauses, resumes or re-filters (`active`, `event_types`, `accounts`, `description`); `rotate-secret` replaces a leaked signing secret and shows the new one once |
