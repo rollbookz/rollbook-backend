@@ -14,6 +14,16 @@ const create = z.object({
   description: z.string().max(200).optional(),
 });
 
+const update = z
+  .object({
+    active: z.boolean(),
+    event_types: z.array(z.string()),
+    accounts: z.array(stellarAddress),
+    description: z.string().max(200).nullable(),
+  })
+  .partial()
+  .refine((u) => Object.keys(u).length > 0, "send at least one of active, event_types, accounts, description");
+
 export const webhookRoutes =
   ({ services: s }: ApiDeps): FastifyPluginAsync =>
   async (app) => {
@@ -45,6 +55,26 @@ export const webhookRoutes =
         "select id, url, event_types, accounts, description, active, created_at from webhook_subscriptions order by created_at",
       );
       return { webhooks: r.rows };
+    });
+
+    /**
+     * Pauses, resumes or re-filters a subscription. The URL cannot change
+     * (create a new subscription instead, so it is checked again). While a
+     * subscription is paused, deliveries already queued for it wait and are
+     * sent on resume, but events issued during the pause are not queued.
+     */
+    app.patch("/webhooks/:id", { preHandler: admin }, async (req) => {
+      const { id } = z.object({ id: z.uuid() }).parse(req.params);
+      const u = update.parse(req.body);
+      const columns = Object.keys(u);
+      const sets = columns.map((c, i) => `${c} = $${i + 2}`).join(", ");
+      const r = await s.db.query(
+        `update webhook_subscriptions set ${sets} where id = $1
+         returning id, url, event_types, accounts, description, active, created_at`,
+        [id, ...columns.map((c) => u[c as keyof typeof u])],
+      );
+      if (!r.rowCount) throw new HttpError(404, "unknown webhook");
+      return r.rows[0];
     });
 
     app.delete("/webhooks/:id", { preHandler: admin }, async (req, reply) => {

@@ -39,6 +39,8 @@ A delivery looks like this (`data` for a notice is the notice itself):
 }
 ```
 
+To take a receiver down for maintenance, pause it with `PATCH /v1/webhooks/:id` and `{"active": false}`. Deliveries already queued wait and go out on resume, but events issued while it is paused are not queued for it: poll `GET /v1/notices?since=` to catch up.
+
 If a secret may have leaked, `POST /v1/webhooks/:id/rotate-secret` returns a new one (shown once) and keeps the subscription and its history. Update the receiver straight after: retries still pending are signed with the new secret.
 
 ## Checking a notice

@@ -77,11 +77,13 @@ export class WebhookDispatcher {
     });
   }
 
-  /** Attempts every delivery that is due. */
+  /** Attempts every delivery that is due. Deliveries to a paused subscription wait. */
   async deliverDue(): Promise<number> {
     const due = await this.db.query<{ id: string }>(
-      `select id from webhook_deliveries where status = 'pending' and next_attempt_at <= now()
-       order by next_attempt_at limit 25`,
+      `select d.id from webhook_deliveries d
+       join webhook_subscriptions s on s.id = d.subscription_id
+       where d.status = 'pending' and d.next_attempt_at <= now() and s.active
+       order by d.next_attempt_at limit 25`,
     );
     for (const { id } of due.rows) {
       await this.deliver(id);

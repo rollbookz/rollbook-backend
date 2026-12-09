@@ -190,6 +190,34 @@ describe("notice filters", () => {
   });
 });
 
+describe("webhook updates", () => {
+  const auth = { authorization: `Bearer ${ADMIN}`, "content-type": "application/json" };
+  const patch = (id: string, body: unknown, headers: Record<string, string> = auth) =>
+    app.inject({ method: "PATCH", url: `/v1/webhooks/${id}`, headers, payload: JSON.stringify(body) });
+
+  it("pauses, resumes and re-filters a subscription without touching its URL or secret", async () => {
+    const created = (await post("/v1/webhooks", { url: "http://127.0.0.1:9/h", description: "before" }, auth)).json();
+    const paused = await patch(created.id, { active: false, event_types: ["notice.*"], description: "after" });
+    expect(paused.statusCode).toBe(200);
+    expect(paused.json()).toMatchObject({ id: created.id, active: false, event_types: ["notice.*"], description: "after", url: created.url });
+    const row = (await db.query("select secret, accounts from webhook_subscriptions where id = $1", [created.id])).rows[0];
+    expect(row.secret).toBe(created.secret);
+    expect(row.accounts).toEqual([]); // not sent, so unchanged
+
+    expect((await patch(created.id, { active: true })).json().active).toBe(true);
+    expect((await patch(created.id, { description: null })).json().description).toBeNull();
+  });
+
+  it("refuses an empty update, a malformed field, an unknown id, and a missing token", async () => {
+    const created = (await post("/v1/webhooks", { url: "http://127.0.0.1:9/h" }, auth)).json();
+    expect((await patch(created.id, {})).statusCode).toBe(400);
+    expect((await patch(created.id, { accounts: ["GNOTREAL"] })).statusCode).toBe(400);
+    expect((await patch(created.id, { url: "https://elsewhere.example/h" })).statusCode).toBe(400);
+    expect((await patch("00000000-0000-4000-8000-000000000000", { active: false })).statusCode).toBe(404);
+    expect((await patch(created.id, { active: false }, { "content-type": "application/json" })).statusCode).toBe(401);
+  });
+});
+
 describe("webhook secret rotation", () => {
   const auth = { authorization: `Bearer ${ADMIN}`, "content-type": "application/json" };
   it("issues a new secret, stores it, and keeps the subscription", async () => {

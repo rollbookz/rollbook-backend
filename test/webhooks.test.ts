@@ -110,4 +110,20 @@ describe("webhook delivery", () => {
     row = (await db.query("select status, attempts from webhook_deliveries")).rows[0];
     expect(row).toMatchObject({ status: "delivered", attempts: 2 });
   });
+  it("holds queued deliveries while a subscription is paused and sends them on resume", async () => {
+    await subscribe();
+    await issueNotice(db, notice);
+    const d = new WebhookDispatcher(db, log);
+    status = 500;
+    await d.tick(); // fan-out creates the delivery; the receiver refuses it
+    status = 200;
+    await db.query("update webhook_subscriptions set active = false");
+    await db.query("update webhook_deliveries set next_attempt_at = now()");
+    await d.tick();
+    expect(received).toHaveLength(1); // only the first, failed attempt
+    await db.query("update webhook_subscriptions set active = true");
+    await d.tick();
+    expect(received).toHaveLength(2);
+    expect((await db.query("select status from webhook_deliveries")).rows[0].status).toBe("delivered");
+  });
 });

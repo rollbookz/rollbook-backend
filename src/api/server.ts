@@ -42,7 +42,7 @@ export class HttpError extends Error {
 export async function buildApi(deps: ApiDeps, app: FastifyInstance = Fastify()): Promise<FastifyInstance> {
   const { config } = deps.services;
   app.setReplySerializer((payload) => toJson(payload));
-  await app.register(cors, { origin: config.ROLLBOOK_CORS_ORIGINS, methods: ["GET", "POST", "DELETE"] });
+  await app.register(cors, { origin: config.ROLLBOOK_CORS_ORIGINS, methods: ["GET", "POST", "PATCH", "DELETE"] });
 
   // Documents and confirmations are uploaded as raw bytes, because their
   // SHA-256 must be computed over exactly what was signed.
