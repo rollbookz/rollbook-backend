@@ -116,3 +116,53 @@ describe("proFormaCloseOut", () => {
     expect(s.shortfall).toBe(1_000_000n * T - 515_000n * T);
   });
 });
+
+// The cases below reuse the numbers from the contract's own tests
+// (rollbook-contracts, repo-agreement/src/test), so the engine and the
+// contract are held to the same figures.
+describe("parity with the contract's test vectors", () => {
+  it("margin ratio method (GMRA para 4, option A): R x MR - MV", () => {
+    // Contract: margin_ratio_method_follows_gmra_option_a. 102.5% of 1,000,000
+    // is 1,025,000 against 1,030,000 of collateral: 5,000 in the seller's favour.
+    const r = repo({ margin_method: "MarginRatio", margin_bps: 10_250 });
+    const v = valueRepo(r, ONE, 1000, dec, 1000);
+    expect(v.exposure).toBe(-5_000n * T);
+    // The collateral the contract refused at acceptance leaves a deficit.
+    const short = valueRepo(repo({ margin_method: "MarginRatio", margin_bps: 10_250, collateral_units: 1_020_000n * T }), ONE, 1000, dec, 1000);
+    expect(short.exposure).toBe(5_000n * T);
+    expect(short.units_to_cure).toBeGreaterThan(0n);
+  });
+
+  it("a negative rate lowers the repurchase price, truncating like the contract", () => {
+    // Contract: negative_rates_lower_the_repurchase_price. -50 bps, 30 days.
+    const principal = 1_000_000n * T;
+    const secs = 30 * 86_400;
+    const r = repo({ rate_bps: -50, principal, accrual_start: 0 });
+    expect(repurchasePriceAt(r, secs)).toBe(principal - (principal * 50n * BigInt(secs)) / (10_000n * 360n * 86_400n));
+    expect(repurchasePriceAt(r, secs)).toBeLessThan(principal);
+  });
+
+  it("4% Act/360 over 5 days and an hour, as in the open-repo test", () => {
+    // Contract: open_repos_close_any_time_and_terminate_on_notice.
+    const principal = 100_000n * T;
+    const secs = 5 * 86_400 + 3_600;
+    const r = repo({ kind: "Open", rate_bps: 400, principal, accrual_start: 0, maturity: 0 });
+    expect(repurchasePriceAt(r, secs)).toBe(principal + (principal * 400n * BigInt(secs)) / (10_000n * 360n * 86_400n));
+  });
+
+  it("uses a 365-day basis for Act/365 and accrues nothing before the accrual start", () => {
+    const principal = 1_000_000n * T;
+    const r = repo({ rate_bps: 500, day_count: "Act365", principal, accrual_start: 1_000 });
+    const year = 365 * 86_400;
+    expect(repurchasePriceAt(r, 1_000 + year)).toBe(principal + (principal * 500n) / 10_000n);
+    expect(repurchasePriceAt(r, 500)).toBe(principal); // before the start: no negative elapsed time
+  });
+
+  it("values collateral with more decimals than the cash", () => {
+    // 1,030,000 tokens of an 18-decimal collateral at 1.00 against 7-decimal cash.
+    const units = 1_030_000n * 10n ** 18n;
+    const v = valueRepo(repo({ collateral_units: units }), ONE, 1000, { cash: 7, collateral: 18 }, 1000);
+    expect(v.market_value).toBe(1_030_000n * T);
+    expect(v.exposure).toBe(-9_400n * T); // the same 2% haircut result as with 7 decimals
+  });
+});
