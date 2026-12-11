@@ -1,4 +1,5 @@
 import Fastify from "fastify";
+import { genReqId } from "./api/request-id.js";
 import { buildApi } from "./api/server.js";
 import { AssetDirectory } from "./assets.js";
 import { RollbookChain } from "./chain/client.js";
@@ -12,7 +13,7 @@ import { WebhookDispatcher } from "./webhooks/dispatcher.js";
 import { versionProblems } from "./chain/version.js";
 
 const config = loadConfig();
-const app = Fastify({ logger: { level: config.LOG_LEVEL }, trustProxy: config.ROLLBOOK_TRUST_PROXY });
+const app = Fastify({ logger: { level: config.LOG_LEVEL }, trustProxy: config.ROLLBOOK_TRUST_PROXY, genReqId });
 const db = createPool(config.DATABASE_URL);
 await migrate(db);
 

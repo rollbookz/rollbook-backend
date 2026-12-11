@@ -85,6 +85,10 @@ Each delivery is a JSON POST with `Rollbook-Signature: t=<unix>,v1=<hex>`, where
 
 See [docs/architecture.md](docs/architecture.md) for how the parts fit together, and [docs/integration.md](docs/integration.md) for polling, a runnable receiver ([examples/webhook-receiver.mjs](examples/webhook-receiver.mjs)), notice checking and every notice kind.
 
+### Request ids
+
+Every response carries `X-Request-Id`. Send your own (up to 64 characters of letters, digits, `.`, `_` and `-`) and it is used, so you can find your request in the backend's logs; otherwise a UUID is generated. A 500 response also has the id in its body (`request_id`): quote it when reporting a failure.
+
 ### Rate limit
 
 The unauthenticated POST endpoints (document hashing and registration, confirmations, notice verification) are limited to `ROLLBOOK_RATE_LIMIT_PER_MIN` requests per client address, 60 by default; `0` turns it off. A refused request gets `429` with `Retry-After`. The counters live in this process, so behind a reverse proxy set `ROLLBOOK_TRUST_PROXY=true` (so the client address is the real one) and limit at the proxy too if you run several instances.

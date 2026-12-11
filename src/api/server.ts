@@ -42,7 +42,7 @@ export class HttpError extends Error {
 export async function buildApi(deps: ApiDeps, app: FastifyInstance = Fastify()): Promise<FastifyInstance> {
   const { config } = deps.services;
   app.setReplySerializer((payload) => toJson(payload));
-  await app.register(cors, { origin: config.ROLLBOOK_CORS_ORIGINS, methods: ["GET", "POST", "PATCH", "DELETE"] });
+  await app.register(cors, { origin: config.ROLLBOOK_CORS_ORIGINS, methods: ["GET", "POST", "PATCH", "DELETE"], exposedHeaders: ["x-request-id", "retry-after"] });
 
   // Documents and confirmations are uploaded as raw bytes, because their
   // SHA-256 must be computed over exactly what was signed.
@@ -68,6 +68,11 @@ export async function buildApi(deps: ApiDeps, app: FastifyInstance = Fastify()):
     });
   }
 
+  // Every response says which request it answers, to quote when asking about a failure.
+  app.addHook("onSend", async (req, reply) => {
+    reply.header("x-request-id", req.id);
+  });
+
   app.setErrorHandler((err: unknown, req, reply) => {
     if (err instanceof ZodError) {
       return reply.status(400).send({ error: "invalid_request", issues: err.issues.map((i) => ({ path: i.path.join("."), message: i.message })) });
@@ -83,7 +88,7 @@ export async function buildApi(deps: ApiDeps, app: FastifyInstance = Fastify()):
       return reply.status(e.statusCode).send({ error: e.message });
     }
     req.log.error({ err }, "request failed");
-    return reply.status(500).send({ error: "internal_error" });
+    return reply.status(500).send({ error: "internal_error", request_id: req.id });
   });
 
   await app.register(coreRoutes(deps), { prefix: "/v1" });
