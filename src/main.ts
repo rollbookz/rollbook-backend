@@ -40,7 +40,7 @@ for (const problem of versionProblems(services.contractVersions)) app.log.warn(p
 const indexer = new Indexer(services);
 const keeper = new Keeper(services);
 await keeper.init();
-const webhooks = new WebhookDispatcher(db, app.log);
+const webhooks = new WebhookDispatcher(db, app.log, fetch, config.ROLLBOOK_WEBHOOK_RETENTION_DAYS);
 
 await buildApi({ services, keeper, indexer }, app);
 await app.listen({ host: config.HOST, port: config.PORT });

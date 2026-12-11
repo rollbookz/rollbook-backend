@@ -126,4 +126,47 @@ describe("webhook delivery", () => {
     expect(received).toHaveLength(2);
     expect((await db.query("select status from webhook_deliveries")).rows[0].status).toBe("delivered");
   });
+
+});
+
+describe("webhook retention", () => {
+  /** A delivery for a new outbox event, aged `days` days, in the given state. */
+  async function aged(subscription: string, status: string, days: number): Promise<string> {
+    const o = await db.query(
+      `insert into outbox (type, accounts, payload, created_at, fanned_out_at)
+       values ('webhook.test', '{}', '{}', now() - make_interval(days => $1), now() - make_interval(days => $1)) returning id`,
+      [days],
+    );
+    await db.query(
+      `insert into webhook_deliveries (subscription_id, outbox_id, status, delivered_at, created_at)
+       values ($1, $2, $3, case when $3 = 'delivered' then now() - make_interval(days => $4) end, now() - make_interval(days => $4))`,
+      [subscription, o.rows[0].id, status, days],
+    );
+    return o.rows[0].id;
+  }
+
+  it("deletes old delivered events, and keeps recent, failed and pending ones", async () => {
+    const sub = (await db.query("insert into webhook_subscriptions (url, secret) values ('http://x', 's') returning id")).rows[0].id;
+    await aged(sub, "delivered", 40); // old: pruned
+    await aged(sub, "delivered", 5); // recent: kept
+    await aged(sub, "failed", 40); // old but failed: kept for inspection
+    await aged(sub, "pending", 40); // old but still retrying: kept
+    // An old event nobody subscribed to (no deliveries): pruned.
+    await db.query("insert into outbox (type, accounts, payload, created_at, fanned_out_at) values ('x', '{}', '{}', now() - interval '40 days', now() - interval '40 days')");
+    // An old event not yet fanned out must never be deleted.
+    await db.query("insert into outbox (type, accounts, payload, created_at) values ('y', '{}', '{}', now() - interval '40 days')");
+
+    const result = await new WebhookDispatcher(db, log, fetch, 30).prune();
+    expect(result).toEqual({ deliveries: 1, events: 2 });
+    const left = await db.query("select status from webhook_deliveries order by status");
+    expect(left.rows.map((r) => r.status)).toEqual(["delivered", "failed", "pending"]);
+    expect((await db.query("select count(*) from outbox")).rows[0].count).toBe("4");
+  });
+
+  it("keeps everything when retention is 0", async () => {
+    const sub = (await db.query("insert into webhook_subscriptions (url, secret) values ('http://x', 's') returning id")).rows[0].id;
+    await aged(sub, "delivered", 400);
+    expect(await new WebhookDispatcher(db, log, fetch, 0).prune()).toEqual({ deliveries: 0, events: 0 });
+    expect((await db.query("select count(*) from webhook_deliveries")).rows[0].count).toBe("1");
+  });
 });

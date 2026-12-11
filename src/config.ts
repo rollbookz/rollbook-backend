@@ -41,6 +41,8 @@ const schema = z
     ROLLBOOK_ENABLE_INDEXER: flag.default(true),
     ROLLBOOK_ENABLE_KEEPER: flag.default(true),
     ROLLBOOK_ENABLE_WEBHOOKS: flag.default(true),
+    /** Delete delivered webhook events after this many days. 0 keeps them forever. Failed and pending ones are always kept. */
+    ROLLBOOK_WEBHOOK_RETENTION_DAYS: z.coerce.number().int().nonnegative().default(30),
     ROLLBOOK_INDEXER_INTERVAL_SECS: z.coerce.number().positive().default(5),
     ROLLBOOK_KEEPER_INTERVAL_SECS: z.coerce.number().positive().default(60),
     /** /health/ready fails when the indexer is more than this many ledgers behind (about 5 s each). */

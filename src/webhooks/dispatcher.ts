@@ -9,6 +9,7 @@ import { PollLoop } from "../loop.js";
 
 const TICK_MS = 2_000;
 const DELIVERY_TIMEOUT_MS = 10_000;
+const PRUNE_EVERY_MS = 60 * 60_000;
 
 interface Subscription {
   id: string;
@@ -26,7 +27,10 @@ export class WebhookDispatcher {
     private readonly db: Db,
     private readonly log: FastifyBaseLogger,
     private readonly fetchFn: typeof fetch = fetch,
+    /** Delivered events are deleted after this many days; 0 keeps them forever. */
+    private readonly retentionDays = 0,
   ) {}
+  private lastPrune = 0;
 
   start(): void {
     this.loop ??= new PollLoop(() => this.tick(), TICK_MS);
@@ -44,11 +48,39 @@ export class WebhookDispatcher {
     try {
       await this.fanOut();
       await this.deliverDue();
+      if (Date.now() - this.lastPrune > PRUNE_EVERY_MS) {
+        this.lastPrune = Date.now();
+        await this.prune();
+      }
     } catch (err) {
       this.log.error({ err }, "webhook dispatch failed");
     } finally {
       this.running = false;
     }
+  }
+
+  /**
+   * Deletes delivered deliveries older than the retention period, then the
+   * outbox events nothing refers to any more. Pending and failed deliveries
+   * (and the events behind them) are always kept, so a failure stays
+   * inspectable. Notices are not touched: they are kept for good.
+   */
+  async prune(): Promise<{ deliveries: number; events: number }> {
+    if (this.retentionDays <= 0) return { deliveries: 0, events: 0 };
+    const cutoff = `now() - make_interval(days => $1)`;
+    const deliveries = await this.db.query(
+      `delete from webhook_deliveries where status = 'delivered' and delivered_at < ${cutoff}`,
+      [this.retentionDays],
+    );
+    const events = await this.db.query(
+      `delete from outbox o where o.fanned_out_at is not null and o.created_at < ${cutoff}
+         and not exists (select 1 from webhook_deliveries d where d.outbox_id = o.id)`,
+      [this.retentionDays],
+    );
+    if (deliveries.rowCount || events.rowCount) {
+      this.log.info({ deliveries: deliveries.rowCount, events: events.rowCount }, "pruned old webhook records");
+    }
+    return { deliveries: deliveries.rowCount ?? 0, events: events.rowCount ?? 0 };
   }
 
   /** Creates one delivery per matching subscription for each new outbox event. */

@@ -81,9 +81,9 @@ curl -X POST localhost:4100/v1/webhooks -H "authorization: Bearer $ROLLBOOK_ADMI
 
 The response includes the signing secret once. `event_types` matches `notice.<kind>` (for example `notice.margin_call`) and `chain.<event>` (for example `chain.repo_opened`); `*` and `prefix.*` work. `accounts` limits delivery to events involving those accounts. An empty list matches everything.
 
-Each delivery is a JSON POST with `Rollbook-Signature: t=<unix>,v1=<hex>`, where `v1 = HMAC-SHA256(secret, "<t>.<raw body>")`. Reject timestamps more than five minutes old. A non-2xx answer is retried after 30 s, 2 min, 10 min, 30 min, 1 h, 3 h, 6 h and 12 h, then marked failed. Delivery is at least once; use the event `id` to deduplicate. Redirects are not followed.
+Each delivery is a JSON POST with `Rollbook-Signature: t=<unix>,v1=<hex>`, where `v1 = HMAC-SHA256(secret, "<t>.<raw body>")`. Reject timestamps more than five minutes old. A non-2xx answer is retried after 30 s, 2 min, 10 min, 30 min, 1 h, 3 h, 6 h and 12 h, then marked failed. Delivery is at least once; use the event `id` to deduplicate. Delivered events are deleted after `ROLLBOOK_WEBHOOK_RETENTION_DAYS` (30 by default, 0 keeps them); failed and still-retrying ones are kept, and notices are never deleted. Redirects are not followed.
 
-See [docs/architecture.md](docs/architecture.md) for how the parts fit together, and [docs/integration.md](docs/integration.md) for polling, a runnable receiver ([examples/webhook-receiver.mjs](examples/webhook-receiver.mjs)), notice checking and every notice kind.
+See [docs/api-conventions.md](docs/api-conventions.md) for amounts, errors and limits, [docs/architecture.md](docs/architecture.md) for how the parts fit together, and [docs/integration.md](docs/integration.md) for polling, a runnable receiver ([examples/webhook-receiver.mjs](examples/webhook-receiver.mjs)), notice checking and every notice kind.
 
 ### Request ids
 
