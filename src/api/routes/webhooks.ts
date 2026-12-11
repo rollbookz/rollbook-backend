@@ -116,12 +116,37 @@ export const webhookRoutes =
       return reply.status(202).send({ queued: true, event_id: event.rows[0]!.id });
     });
 
+    /** One subscription, with how many deliveries are in each state. */
+    app.get("/webhooks/:id", { preHandler: admin }, async (req) => {
+      const { id } = z.object({ id: z.uuid() }).parse(req.params);
+      const sub = await s.db.query(
+        "select id, url, event_types, accounts, description, active, created_at from webhook_subscriptions where id = $1",
+        [id],
+      );
+      if (!sub.rowCount) throw new HttpError(404, "unknown webhook");
+      const counts = await s.db.query<{ status: string; n: string }>(
+        "select status, count(*) as n from webhook_deliveries where subscription_id = $1 group by status",
+        [id],
+      );
+      const deliveries = { pending: 0, delivered: 0, failed: 0 };
+      for (const c of counts.rows) deliveries[c.status as keyof typeof deliveries] = Number(c.n);
+      return { ...sub.rows[0], deliveries };
+    });
+
+    /** Delivery attempts, newest first. `?status=failed` shows what gave up; `pending` what is still retrying. */
     app.get("/webhooks/:id/deliveries", { preHandler: admin }, async (req) => {
       const { id } = z.object({ id: z.uuid() }).parse(req.params);
+      const q = z
+        .object({
+          status: z.enum(["pending", "delivered", "failed"]).optional(),
+          limit: z.coerce.number().int().min(1).max(500).default(100),
+        })
+        .parse(req.query);
       const r = await s.db.query(
         `select id, outbox_id, status, attempts, next_attempt_at, last_status_code, last_error, delivered_at, created_at
-         from webhook_deliveries where subscription_id = $1 order by id desc limit 100`,
-        [id],
+         from webhook_deliveries where subscription_id = $1 and ($2::text is null or status = $2)
+         order by id desc limit $3`,
+        [id, q.status ?? null, q.limit],
       );
       return { deliveries: r.rows.map((d) => ({ ...d, id: Number(d.id) })) };
     });

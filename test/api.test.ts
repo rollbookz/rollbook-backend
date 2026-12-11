@@ -238,6 +238,35 @@ describe("webhook updates", () => {
   });
 });
 
+describe("webhook inspection", () => {
+  const auth = { authorization: `Bearer ${ADMIN}`, "content-type": "application/json" };
+  it("shows one subscription with delivery counts, and filters deliveries by status", async () => {
+    const created = (await post("/v1/webhooks", { url: "http://127.0.0.1:9/h" }, auth)).json();
+    const insert = async (status: string) => {
+      const o = await db.query("insert into outbox (type, accounts, payload) values ('webhook.test', '{}', '{}') returning id");
+      await db.query("insert into webhook_deliveries (subscription_id, outbox_id, status) values ($1, $2, $3)", [created.id, o.rows[0].id, status]);
+    };
+    for (const status of ["delivered", "delivered", "failed", "pending"]) await insert(status);
+
+    const one = await app.inject({ url: `/v1/webhooks/${created.id}`, headers: auth });
+    expect(one.statusCode).toBe(200);
+    expect(one.json()).toMatchObject({ id: created.id, url: created.url, active: true, deliveries: { pending: 1, delivered: 2, failed: 1 } });
+    expect(one.json().secret).toBeUndefined();
+
+    const failed = (await app.inject({ url: `/v1/webhooks/${created.id}/deliveries?status=failed`, headers: auth })).json().deliveries;
+    expect(failed.map((d: { status: string }) => d.status)).toEqual(["failed"]);
+    const all = (await app.inject({ url: `/v1/webhooks/${created.id}/deliveries`, headers: auth })).json().deliveries;
+    expect(all).toHaveLength(4);
+    expect((await app.inject({ url: `/v1/webhooks/${created.id}/deliveries?limit=1`, headers: auth })).json().deliveries).toHaveLength(1);
+    expect((await app.inject({ url: `/v1/webhooks/${created.id}/deliveries?status=weird`, headers: auth })).statusCode).toBe(400);
+  });
+  it("needs the admin token and a known id", async () => {
+    const id = "00000000-0000-4000-8000-000000000000";
+    expect((await app.inject({ url: `/v1/webhooks/${id}` })).statusCode).toBe(401);
+    expect((await app.inject({ url: `/v1/webhooks/${id}`, headers: auth })).statusCode).toBe(404);
+  });
+});
+
 describe("webhook secret rotation", () => {
   const auth = { authorization: `Bearer ${ADMIN}`, "content-type": "application/json" };
   it("issues a new secret, stores it, and keeps the subscription", async () => {
