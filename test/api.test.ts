@@ -311,3 +311,12 @@ describe("notice verification", () => {
     expect(bad).toMatchObject({ issued_by_this_backend: false, matches_claimed_hash: false });
   });
 });
+
+describe("single notice lookup", () => {
+  it("rejects an id that is not a UUID and reports an unknown one as 404", async () => {
+    expect((await app.inject({ method: "GET", url: "/v1/notices/not-a-uuid" })).statusCode).toBe(400);
+    const res = await app.inject({ method: "GET", url: "/v1/notices/3f2b8c1e-7a4d-4e0b-9c55-0d1a2b3c4d5e" });
+    expect(res.statusCode).toBe(404);
+    expect(res.json()).toEqual({ error: "unknown notice" });
+  });
+});
