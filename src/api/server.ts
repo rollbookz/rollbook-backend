@@ -95,6 +95,9 @@ export async function buildApi(deps: ApiDeps, app: FastifyInstance = Fastify()):
     return reply.status(500).send({ error: "internal_error", request_id: req.id });
   });
 
+  // Unknown paths answer in the same shape as every other error.
+  app.setNotFoundHandler((req, reply) => reply.status(404).send({ error: "not_found", path: req.url.split("?")[0] }));
+
   await app.register(coreRoutes(deps), { prefix: "/v1" });
   await app.register(agreementRoutes(deps), { prefix: "/v1" });
   await app.register(repoRoutes(deps), { prefix: "/v1" });

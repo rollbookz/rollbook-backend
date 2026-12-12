@@ -27,4 +27,11 @@ describe("response headers", () => {
     expect(res.statusCode).toBe(404);
     expect(res.headers["x-content-type-options"]).toBe("nosniff");
   });
+
+  it("answers an unknown path with a JSON error, not an HTML page", async () => {
+    const res = await app.inject({ method: "GET", url: "/v1/nothing-here?x=1" });
+    expect(res.statusCode).toBe(404);
+    expect(res.headers["content-type"]).toContain("application/json");
+    expect(res.json()).toEqual({ error: "not_found", path: "/v1/nothing-here" });
+  });
 });

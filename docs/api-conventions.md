@@ -18,7 +18,7 @@ Every error is JSON with an `error` field. The status code says what kind.
 | --- | --- | --- |
 | `400` | `{"error":"invalid_request","issues":[{"path","message"}]}` | the request did not validate. `path` names the field, for example `status.0` for the first entry of a list. Also used for a refused document or webhook URL, with just `error` |
 | `401` | `{"error":"unauthorized"}` | the admin token is missing or wrong |
-| `404` | `{"error":"unknown repo"}` | no such id |
+| `404` | `{"error":"unknown repo"}` | no such id. An unknown path answers `{"error":"not_found","path"}` |
 | `409` | `{"error":"contract_error","method","code","name"}` | the contract refused the call. `code` and `name` are from its [error codes](https://github.com/rollbookz/rollbook-contracts/blob/main/docs/errors.md). Other `409`s have only an `error` message, for example asking for the exposure of a closed repo |
 | `413` | `{"error":"document is larger than N bytes"}` | an uploaded or fetched document is over `ROLLBOOK_MAX_DOCUMENT_BYTES` |
 | `422` | `{"error":"... does not match the on-chain hash ..."}` | a document or confirmation hashed to something other than what is on chain. Nothing was stored |
@@ -30,6 +30,10 @@ Every error is JSON with an `error` field. The status code says what kind.
 ## Authentication
 
 Read endpoints and the document and notice tools are open. Webhook management needs `Authorization: Bearer <ROLLBOOK_ADMIN_TOKEN>`. The token controls webhooks only; it cannot move funds. CORS allows the origins in `ROLLBOOK_CORS_ORIGINS`, and exposes `X-Request-Id` and `Retry-After` to browsers.
+
+## Headers
+
+Every response carries `X-Content-Type-Options: nosniff` and `Cache-Control: no-store`, because the data is live chain state.
 
 ## Request ids
 
