@@ -71,6 +71,10 @@ export async function buildApi(deps: ApiDeps, app: FastifyInstance = Fastify()):
   // Every response says which request it answers, to quote when asking about a failure.
   app.addHook("onSend", async (req, reply) => {
     reply.header("x-request-id", req.id);
+    // The API only returns JSON or the bytes the caller uploaded, so browsers
+    // must not guess another type. Live chain data must not be cached either.
+    reply.header("x-content-type-options", "nosniff");
+    reply.header("cache-control", "no-store");
   });
 
   app.setErrorHandler((err: unknown, req, reply) => {
